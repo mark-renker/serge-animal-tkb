@@ -206,7 +206,7 @@ inline juce::String describeJackKind (const satk::Jack& j)
     }
 }
 
-inline juce::String jackTip (const satk::Module& m, int j)
+inline juce::String jackTipBase (const satk::Module& m, int j)
 {
     const auto& jk = m.jacks[(size_t) j];
     const juce::String key = tipModuleKey (m.id) + "." + jk.name;
@@ -220,7 +220,21 @@ inline juce::String jackTip (const satk::Module& m, int j)
              + name.substring (3) + " is the active step (one-hot level).";
 
     return name + ": " + describeJackKind (jk) + " of the " + juce::String (m.title).toLowerCase()
-         + ". Drag to another jack to patch a banana cable; right-click to remove cables.";
+         + ".";
+}
+
+// every jack tooltip ends with the VCV Rack-style patching gesture for its type
+inline juce::String jackTip (const satk::Module& m, int j)
+{
+    const bool isIn = m.jacks[(size_t) j].type == satk::JackType::In;
+   #if JUCE_MAC
+    const juce::String mod = juce::CharPointer_UTF8 ("\xe2\x8c\x98-drag");  // ⌘-drag
+   #else
+    const juce::String mod = "Ctrl-drag";
+   #endif
+    return jackTipBase (m, j) + (isIn
+        ? "\nDrag to pick up its newest cable (drop on empty panel to delete); " + mod + " stacks another; right-click for more."
+        : "\nDrag to patch a new cable; " + mod + " moves its newest cable's output end; right-click for more.");
 }
 
 inline juce::String ctlTip (const satk::Module& m, int c)

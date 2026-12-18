@@ -12,6 +12,8 @@
 //         menu) returns a tooltip >= 15 chars; a shared TooltipWindow is
 //         installed.
 //   U04 — headless editor -> PNG snapshot smoke test.
+//   U06 — VCV Rack-style cable gestures (pick up / re-patch / delete / stack,
+//         most-recent-first).
 //   U05 — factory programs: count/names, setCurrentProgram applies knobs +
 //         cables, the editor PRESET menu follows and drives the program.
 // Exit code = number of failures.
@@ -211,6 +213,84 @@ int main()
         CHECK (proc.getCurrentProgram() == 0 && proc.cableSnapshot().size() == 8
                && std::abs (proc.apvts.getRawParameterValue ("vca1_0")->load() - 0.0f) < 1e-4f,
                "PRESET menu loads Default Voice (8 cables, defaults restored)", (double) proc.cableSnapshot().size());
+    }
+
+    // ---------------------------------------------------------------- U06 --
+    GROUP ("U06 VCV Rack-style cable gestures");
+    {
+        auto& v = ed->view;
+        auto& eng = proc.sys.engine;
+        auto findJ = [&] (satk::Module* m, int jack) -> satkui::JackW*
+        {
+            for (auto* mc : v.mods) for (auto* j : mc->jacks) if (&j->mod == m && j->jack == jack) return j;
+            return nullptr;
+        };
+        auto at = [] (satkui::JackW* j) { return j->localPointToGlobal (j->getLocalBounds().getCentre()).toFloat(); };
+        const auto empty = v.localPointToGlobal (juce::Point<int> (4, 4)).toFloat(); // rail corner, no jack
+        auto has = [&] (satk::Module* a, int ja, satk::Module* b, int jb)
+        {
+            const satk::Cable c { eng.indexOf (a), ja, eng.indexOf (b), jb };
+            for (auto& x : proc.cableSnapshot()) if (x == c) return true;
+            return false;
+        };
+        auto reset = [&] { proc.setCurrentProgram (0); pump (1); };
+        auto drag = [&] (satkui::JackW* from, juce::Point<float> to, bool cmd)
+        {
+            v.jackDragStart (from, cmd ? juce::ModifierKeys (juce::ModifierKeys::commandModifier) : juce::ModifierKeys());
+            v.jackDragMove (to);
+            v.jackDragEnd (to);
+        };
+        auto* s = &proc.sys;
+        auto* vca1In = findJ (s->vca1, satk::VCA::jIn);
+        auto* vca2In = findJ (s->vca2, satk::VCA::jIn);
+        auto* ntoSin = findJ (s->nto,  satk::NTO::jSine);
+        auto* ntoVar = findJ (s->nto,  satk::NTO::jVar);
+        auto* ringX  = findJ (s->ring, satk::RING::jX);
+
+        reset();
+        v.jackDragStart (vca1In, {});
+        const size_t during = proc.cableSnapshot().size();
+        v.jackDragEnd (empty);
+        CHECK (during == 7 && proc.cableSnapshot().size() == 7 && ! has (s->vcfq, satk::VCFQ::jLp, s->vca1, satk::VCA::jIn),
+               "drag an occupied input to empty panel removes its cable", (double) proc.cableSnapshot().size());
+
+        reset(); drag (vca1In, at (vca2In), false);
+        CHECK (proc.cableSnapshot().size() == 8 && has (s->vcfq, satk::VCFQ::jLp, s->vca2, satk::VCA::jIn)
+               && ! has (s->vcfq, satk::VCFQ::jLp, s->vca1, satk::VCA::jIn),
+               "drag an occupied input onto another input re-patches it");
+
+        reset(); drag (vca1In, at (vca1In), false);
+        CHECK (proc.cableSnapshot().size() == 8 && has (s->vcfq, satk::VCFQ::jLp, s->vca1, satk::VCA::jIn),
+               "picking a cable up and dropping it back is a no-op");
+
+        reset(); drag (vca1In, at (ntoSin), false); // input end onto an output: invalid -> restored
+        CHECK (proc.cableSnapshot().size() == 8 && has (s->vcfq, satk::VCFQ::jLp, s->vca1, satk::VCA::jIn),
+               "an invalid drop restores the picked-up cable");
+
+        reset(); drag (ntoVar, at (ringX), false);
+        CHECK (proc.cableSnapshot().size() == 9 && has (s->nto, satk::NTO::jVar, s->ring, satk::RING::jX)
+               && has (s->nto, satk::NTO::jVar, s->vcm, satk::VCM::jMidIn1),
+               "drag from an output always adds a new cable (fan-out)");
+
+        reset(); drag (ntoVar, at (ntoSin), true);
+        CHECK (proc.cableSnapshot().size() == 8 && has (s->nto, satk::NTO::jSine, s->vcm, satk::VCM::jMidIn1)
+               && ! has (s->nto, satk::NTO::jVar, s->vcm, satk::VCM::jMidIn1),
+               "Cmd-drag an occupied output moves its cable's output end");
+
+        reset(); drag (vca1In, at (ntoSin), true);
+        CHECK (proc.cableSnapshot().size() == 9 && has (s->nto, satk::NTO::jSine, s->vca1, satk::VCA::jIn)
+               && has (s->vcfq, satk::VCFQ::jLp, s->vca1, satk::VCA::jIn),
+               "Cmd-drag an occupied input stacks a new cable on it");
+
+        reset();
+        proc.addCable (eng.indexOf (s->nto), satk::NTO::jSine, eng.indexOf (s->vca1), satk::VCA::jIn); // newest
+        drag (vca1In, empty, false);
+        CHECK (! has (s->nto, satk::NTO::jSine, s->vca1, satk::VCA::jIn) && has (s->vcfq, satk::VCFQ::jLp, s->vca1, satk::VCA::jIn),
+               "stacked cables come off most-recent-first");
+        drag (vca1In, empty, false);
+        CHECK (! has (s->vcfq, satk::VCFQ::jLp, s->vca1, satk::VCA::jIn) && proc.cableSnapshot().size() == 7,
+               "... and the next drag removes the next one");
+        reset();
     }
 
     // ---------------------------------------------------------------- U03 --

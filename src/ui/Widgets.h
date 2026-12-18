@@ -22,7 +22,7 @@ class JackW;
 struct CableHost
 {
     virtual ~CableHost() = default;
-    virtual void jackDragStart (JackW*) = 0;
+    virtual void jackDragStart (JackW*, const juce::ModifierKeys&) = 0;
     virtual void jackDragMove (juce::Point<float> screen) = 0;
     virtual void jackDragEnd (juce::Point<float> screen) = 0;
     virtual void jackRightClick (JackW*) = 0;
@@ -47,7 +47,7 @@ public:
     {
         if (! host) return;
         if (e.mods.isPopupMenu()) host->jackRightClick (this);
-        else host->jackDragStart (this);
+        else host->jackDragStart (this, e.mods);
     }
     void mouseDrag (const juce::MouseEvent& e) override { if (host && ! e.mods.isPopupMenu()) host->jackDragMove (e.getScreenPosition().toFloat()); }
     void mouseUp   (const juce::MouseEvent& e) override { if (host && ! e.mods.isPopupMenu()) host->jackDragEnd (e.getScreenPosition().toFloat()); }

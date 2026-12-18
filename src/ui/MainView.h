@@ -11,6 +11,7 @@
 // tooltips, editor) is the shipping implementation.
 #pragma once
 #include "Widgets.h"
+#include <optional>
 #include "../plugin/PluginProcessor.h"
 
 namespace satkui {
@@ -608,20 +609,51 @@ public:
     {
         // ---- banana cables ----
         auto cables = proc.cableSnapshot();
-        int idx = 0;
         for (auto& c : cables)
         {
             auto* a = findJack (c.modA, c.jackA);
             auto* b = findJack (c.modB, c.jackB);
-            if (a && b) drawCable (g, centreOf (a), centreOf (b), cableColour (idx));
-            ++idx;
+            if (a && b) drawCable (g, centreOf (a), centreOf (b), cableColour (c));
         }
-        if (dragSrc != nullptr)
-            drawCable (g, centreOf (dragSrc), dragPos, juce::Colours::white.withAlpha (0.75f));
+        if (dragSrc != nullptr) // a picked-up cable keeps its colour; a new one is white until dropped
+            drawCable (g, centreOf (dragSrc), dragPos,
+                       grabbed ? cableColour (*grabbed) : juce::Colours::white.withAlpha (0.75f));
     }
 
-    // ---- CableHost ----
-    void jackDragStart (JackW* j) override { dragSrc = j; dragPos = centreOf (j); repaint(); }
+    // ---- CableHost: VCV Rack-style cable gestures ----------------------
+    //  drag from an OUTPUT            -> new cable (outputs fan out)
+    //  drag from an occupied INPUT    -> pick up its most recent cable: drop on
+    //                                    another input to re-patch, on empty
+    //                                    panel to delete, back on itself = no-op
+    //  Cmd/Ctrl-drag an occupied OUTPUT -> pick up its most recent cable's
+    //                                    output end (re-patch to another output)
+    //  Cmd/Ctrl-drag an occupied INPUT  -> new stacked cable from that input
+    //  right-click                      -> menu: remove most recent / a chosen one / all
+    void jackDragStart (JackW* j, const juce::ModifierKeys& keys) override
+    {
+        grabbed.reset(); grabbedFrom = nullptr;
+        const bool isIn = j->mod.jacks[(size_t) j->jack].type == satk::JackType::In;
+        const bool alt  = keys.isCommandDown(); // Cmd on macOS, Ctrl on Windows (VCV)
+        if (isIn != alt) // occupied input (plain) or occupied output (Cmd): pick up
+        {
+            if (auto top = mostRecentCableAt (j))
+            {
+                auto* a = findJack (top->modA, top->jackA);
+                auto* b = findJack (top->modB, top->jackB);
+                JackW* anchor = (a == j) ? b : a;     // the end that stays plugged in
+                if (anchor != nullptr)
+                {
+                    grabbed = *top; grabbedFrom = j;
+                    proc.removeCable (*top);          // detached while held, as in VCV
+                    dragSrc = anchor; dragPos = centreOf (j);
+                    repaint();
+                    return;
+                }
+            }
+        }
+        dragSrc = j; dragPos = centreOf (j); // new cable
+        repaint();
+    }
     void jackDragMove (juce::Point<float> screen) override
     {
         dragPos = getLocalPoint (nullptr, screen);
@@ -633,12 +665,33 @@ public:
     {
         auto pos = getLocalPoint (nullptr, screen);
         auto* dst = jackAt (pos);
-        if (dragSrc && dst && dst != dragSrc)
-            proc.addCable (proc.sys.engine.indexOf (&dragSrc->mod), dragSrc->jack,
-                           proc.sys.engine.indexOf (&dst->mod), dst->jack);
+        auto& eng = proc.sys.engine;
+        if (grabbed)
+        {
+            if (dst == grabbedFrom)                       // put back where it was
+                proc.addCable (grabbed->modA, grabbed->jackA, grabbed->modB, grabbed->jackB);
+            else if (dst != nullptr && dst != dragSrc)    // re-patch; an invalid jack restores it
+            {
+                if (! proc.addCable (eng.indexOf (&dragSrc->mod), dragSrc->jack, eng.indexOf (&dst->mod), dst->jack))
+                    proc.addCable (grabbed->modA, grabbed->jackA, grabbed->modB, grabbed->jackB);
+            }
+            // dropped on empty panel: the cable stays deleted
+        }
+        else if (dragSrc && dst && dst != dragSrc)
+            proc.addCable (eng.indexOf (&dragSrc->mod), dragSrc->jack, eng.indexOf (&dst->mod), dst->jack);
         for (auto* j : allJacks) j->dropTarget = false;
-        dragSrc = nullptr;
+        dragSrc = nullptr; grabbed.reset(); grabbedFrom = nullptr;
         repaint();
+    }
+    // most recently created cable touching this jack (engine keeps creation order)
+    std::optional<satk::Cable> mostRecentCableAt (JackW* j)
+    {
+        const int mIdx = proc.sys.engine.indexOf (&j->mod);
+        auto cables = proc.cableSnapshot();
+        for (auto it = cables.rbegin(); it != cables.rend(); ++it)
+            if ((it->modA == mIdx && it->jackA == j->jack) || (it->modB == mIdx && it->jackB == j->jack))
+                return *it;
+        return std::nullopt;
     }
     void jackRightClick (JackW* j) override
     {
@@ -650,6 +703,9 @@ public:
             if ((c.modA == mIdx && c.jackA == j->jack) || (c.modB == mIdx && c.jackB == j->jack))
                 mine.push_back (c);
         if (mine.empty()) return;
+        std::reverse (mine.begin(), mine.end()); // most recent first
+        menu.addItem (998, "Remove most recent cable");
+        menu.addSeparator();
         int id = 1;
         for (auto& c : mine)
         {
@@ -663,6 +719,7 @@ public:
         menu.showMenuAsync (juce::PopupMenu::Options(), [this, mine, mIdx, j] (int result)
         {
             if (result == 999) proc.removeCablesAt (mIdx, j->jack);
+            else if (result == 998) proc.removeCable (mine.front());
             else if (result > 0 && result <= (int) mine.size()) proc.removeCable (mine[(size_t) result - 1]);
             repaint();
         });
@@ -704,12 +761,15 @@ private:
         }
         return nullptr;
     }
-    static juce::Colour cableColour (int i)
+    static juce::Colour cableColour (const satk::Cable& c)
     {
+        // derived from the endpoints, so a cable keeps its colour when others change
+        const int ea = c.modA * 64 + c.jackA, eb = c.modB * 64 + c.jackB;   // symmetric in A/B
+        const int i = std::min (ea, eb) * 7 + std::max (ea, eb) * 3;
         static const juce::Colour cols[] = {
             juce::Colour (0xffc0392b), juce::Colour (0xff23211e), juce::Colour (0xff2e5fb7),
             juce::Colour (0xff2f7d4f), juce::Colour (0xffd9a62e), juce::Colour (0xff77726a) };
-        return cols[i % 6];
+        return cols[(size_t) (i % 6)];
     }
     static void drawCable (juce::Graphics& g, juce::Point<float> a, juce::Point<float> b, juce::Colour col)
     {
@@ -740,6 +800,8 @@ private:
     std::vector<juce::Rectangle<int>> rowRects;
     juce::StringArray rowNames;
     JackW* dragSrc = nullptr;
+    std::optional<satk::Cable> grabbed;   // cable picked up by the current drag
+    JackW* grabbedFrom = nullptr;         // the jack its moving end came from
     juce::Point<float> dragPos;
     int lastCableVer = -1;
 };

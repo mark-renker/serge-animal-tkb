@@ -58,8 +58,11 @@ macOS, so clear that once in Terminal:
   velocity → level).
 - **Presets:** the *PRESET* menu (top bar), or your DAW's program list: *Default
   Voice* plus six patches recreated from the v1 demos.
-- **Patching:** drag from any jack to another to add a cable; right-click a jack
-  to remove its cables; *CLEAR* removes all cables.
+- **Patching (VCV Rack-style):** drag from an output to an input to add a cable;
+  drag from a patched input to pick up its newest cable (drop on another input to move
+  it, on empty panel to delete it); Cmd/Ctrl-drag a patched output to move its cable's
+  output end, or a patched input to stack another cable; right-click a jack for a
+  removal menu; *CLEAR* removes all cables.
 - **Zoom:** drag the window's bottom-right corner, or use the *ZOOM* menu. Past
   screen size the panel scrolls.
 - **Knobs:** drag up/down (Shift = fine). The scroll wheel scrolls the panel;

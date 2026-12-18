@@ -1017,3 +1017,18 @@ negative control each round). v2 verdicts vs v1 on scored pieces:
   LICENSE + NOTICE in every zip; the Windows zip gets them in the workflow.
 - Plugin code unchanged; version 2.0.0 -> 2.0.1 so every published file is
   reproducible from its tag (Mark's choice over replacing v2.0.0's files).
+
+## 2026-12-17 — v2.0.2: VCV Rack-style cable gestures
+
+- Mark asked for mouse removal of cables (single cable, then most-recent-first)
+  as close to VCV Rack as possible, keeping the right-click chooser.
+- Drag from an output = new cable (fan-out); drag from an occupied input = pick
+  up its most recent cable (drop on input = re-patch, on empty panel = delete,
+  on itself = no-op, on an invalid jack = restored); Cmd/Ctrl-drag an occupied
+  output = move its newest cable's output end; Cmd/Ctrl-drag an occupied input
+  = stack a new cable (Serge inputs sum, unlike VCV's one-cable inputs).
+  Right-click menu gains "Remove most recent cable" and lists newest first.
+- Cable colours now derive from their endpoints (stable when others change);
+  a picked-up cable keeps its colour while dragged. Jack tooltips end with the
+  gesture hint for their type.
+- UX U06 (9 gesture checks). Gauntlet 232/232, UX 39/39, 0 warnings.

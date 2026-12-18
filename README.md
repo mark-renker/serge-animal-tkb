@@ -39,9 +39,15 @@ opening v1:
                          DUSG1 out ─► VCA1 CV
    ```
 
-3. **Patching:** drag from any jack to another to add a cable. Stacking several cables on
-   one input sums them, like banana plugs. **Right-click a jack** to remove one of its
-   cables, or all of them. **CLEAR** in the header removes every cable but keeps the knobs.
+3. **Patching** works like VCV Rack:
+   - **Drag from an output** to an input to add a cable. Outputs can feed any number of inputs.
+   - **Drag from a patched input** to pick up its most recent cable. Drop it on another input
+     to move it, or on empty panel to delete it. Repeat to peel stacked cables off newest-first.
+   - **⌘-drag** (Ctrl on Windows) **a patched output** to move the output end of its most
+     recent cable; **⌘-drag a patched input** to stack another cable on it. Stacked cables
+     on one input sum, like banana plugs.
+   - **Right-click a jack** to remove its most recent cable, a specific one, or all of them.
+     **CLEAR** in the header removes every cable but keeps the knobs.
 4. Pick a starting point from the **PRESET** menu in the header (also exposed as host
    programs):
 

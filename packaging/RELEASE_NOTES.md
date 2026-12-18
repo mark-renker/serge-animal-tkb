@@ -1,7 +1,12 @@
-**v2.0.1** is a packaging fix: every download now includes the AGPLv3 `LICENSE` and the `NOTICE`
-(the installers also show a license page), and the v1 bundles zip no longer contains macOS `._` metadata
-files that could break the plug-in's signature when extracted with non-Apple unzip tools.
-The plug-in code is identical to v2.0.0.
+**v2.0.2: VCV Rack-style cable handling.**
+- **Drag a patched input** to pick up its most recent cable. Drop it on another input to
+  move it, or on empty panel to delete it; repeat to remove stacked cables newest-first.
+- **Drag an output** to add a new cable (outputs fan out).
+- **⌘/Ctrl-drag a patched output** to move its newest cable's output end; **⌘/Ctrl-drag a
+  patched input** to stack another cable on it.
+- **Right-click a jack** for a menu: remove the most recent cable, a specific one, or all.
+- Cables keep their colour when other cables are added or removed. Jack tooltips describe
+  the gestures.
 
 **Downloads: no compiling needed.** See the full guide in
 [packaging/INSTALL.md](https://github.com/mark-renker/serge-animal-tkb/blob/main/packaging/INSTALL.md).
